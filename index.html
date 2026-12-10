@@ -21,6 +21,12 @@
         <button id="terrain" type="button">⟳ おまかせ地形</button>
         <button id="clear" type="button">全消し</button>
         <button id="save" type="button">↓ PNG保存</button>
+        <button id="wind" type="button" aria-label="風向き 無風。押して切替">無風</button>
+        <div class="scenes" role="group" aria-label="プリセットシーン">
+          <button type="button" data-scene="volcano">火山</button>
+          <button type="button" data-scene="aquarium">水槽</button>
+          <button type="button" data-scene="garden">花畑</button>
+        </div>
         <output id="fps" aria-label="毎秒の描画回数">— FPS</output>
       </div>
       <div class="stage"><canvas id="world" aria-label="素材を描くキャンバス"></canvas></div>

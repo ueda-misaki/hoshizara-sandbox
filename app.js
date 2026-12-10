@@ -1,7 +1,7 @@
 'use strict';
 
-const [EMPTY, STAR, SAND, WATER, OIL, WALL, WOOD, FIRE, SMOKE, STEAM, LAVA, ICE, SEED, STONE, STEM, FLOWER] =
-  Array.from({ length: 16 }, (_, index) => index);
+const [EMPTY, STAR, SAND, WATER, OIL, WALL, WOOD, FIRE, SMOKE, STEAM, LAVA, ICE, SEED, STONE, STEM, FLOWER, ACID, FIREWORK, SPARK] =
+  Array.from({ length: 19 }, (_, index) => index);
 
 const materials = [
   ['空（消す）', 0x0b1026], ['星砂', 0xf5cf78], ['砂', 0xc8a078],
@@ -9,6 +9,7 @@ const materials = [
   ['木', 0x906049], ['火', 0xff853b], ['煙', 0x62647e],
   ['蒸気', 0x9eb6d1], ['溶岩', 0xff592d], ['氷', 0x9ce1ef],
   ['種', 0xa3bc55], ['石', 0x51576c], ['茎', 0x54b473], ['花', 0xf397c3],
+  ['酸', 0xb9ed46], ['花火玉', 0xf473a0], ['火花', 0xffe1a0],
 ];
 
 const adjacent = {
@@ -16,11 +17,15 @@ const adjacent = {
   1: [[0, 1], [1, 0], [-1, 0], [0, -1]],
 };
 
+const rays = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
+const sparkColors = [0xff597f, 0xffb74f, 0xffed74, 0x81f6b5, 0x60dfff, 0x9da2ff, 0xec8fff, 0xfff5e4];
+
 class Sandbox {
   constructor(width, height, random = Math.random) {
     this.width = width;
     this.height = height;
     this.random = random;
+    this.wind = 0;
     this.cells = new Uint8Array(width * height);
     this.life = new Uint8Array(this.cells.length);
     this.variant = new Uint8Array(this.cells.length);
@@ -37,6 +42,8 @@ class Sandbox {
   initialLife(type) {
     if (type === FIRE) return 16 + this.random() * 25;
     if (type === SMOKE || type === STEAM) return 28 + this.random() * 45;
+    if (type === ACID) return 3;
+    if (type === FIREWORK) return 65 + this.random() * 150;
     return 0;
   }
 
@@ -93,8 +100,10 @@ class Sandbox {
   ignite(i, side) {
     for (const [dx, dy] of adjacent[side]) {
       const j = this.neighbor(i, dx, dy);
-      if (j < 0 || this.updated[j]) continue;
+      if (j < 0) continue;
       const type = this.cells[j];
+      if (type === FIREWORK) this.life[j] = 1;
+      if (this.updated[j]) continue;
       if (type === ICE) {
         if (this.random() < 0.18) this.set(j, WATER);
       } else if (type === OIL || type === WOOD || type === SEED || type === STEM || type === FLOWER) {
@@ -105,6 +114,51 @@ class Sandbox {
         if (type === WOOD && this.cells[above] === EMPTY && !this.updated[above]) this.set(above, SMOKE);
       }
     }
+  }
+
+  corrode(i, side) {
+    for (const [dx, dy] of adjacent[side]) {
+      const j = this.neighbor(i, dx, dy);
+      const other = this.cells[j];
+      if (other === WATER) {
+        this.set(i, WATER);
+        return true;
+      }
+      if (other === SAND || other === STAR || other === WOOD || other === ICE) {
+        this.set(j, SMOKE);
+        if (--this.life[i] === 0) this.set(i, WATER);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  burst(i) {
+    this.set(i, EMPTY);
+    const firstColor = Math.floor(this.random() * sparkColors.length);
+    for (let direction = 0; direction < rays.length; direction++) {
+      const [dx, dy] = rays[direction];
+      for (let distance = 1; distance <= 3; distance++) {
+        const j = this.neighbor(i, dx * distance, dy * distance);
+        if (j < 0 || (this.cells[j] !== EMPTY && this.cells[j] !== SMOKE && this.cells[j] !== STEAM)) break;
+        this.set(j, SPARK, 21 + distance * 3 + Math.floor(this.random() * 10));
+        const color = (firstColor + direction + distance) % sparkColors.length;
+        this.variant[j] = direction + color * rays.length;
+      }
+    }
+  }
+
+  flySpark(i) {
+    const life = --this.life[i];
+    if (!life) {
+      this.set(i, EMPTY);
+      return;
+    }
+    const [dx, dy] = rays[this.variant[i] % rays.length];
+    const drift = life % 3 === 0 ? this.wind : 0;
+    const x = Math.max(-1, Math.min(1, (life > 12 ? dx : 0) + drift));
+    const y = life > 20 ? dy : life > 12 ? Math.max(0, dy) : 1;
+    if (x || y) this.move(i, this.neighbor(i, x, y));
   }
 
   growSeed(i) {
@@ -145,13 +199,27 @@ class Sandbox {
             break;
           case SEED:
             this.growSeed(i);
-            if (!this.updated[i]) this.flow(i, side, WATER, false);
+            if (!this.updated[i] && !(this.wind && this.random() < 0.4
+              && this.move(i, this.neighbor(i, this.wind, 0)))) this.flow(i, side, WATER, false);
             break;
           case STEM:
             this.growStem(i);
             break;
           case WATER:
             if (!this.thermal(i, type, side)) this.flow(i, side, OIL, true);
+            break;
+          case ACID:
+            if (!this.corrode(i, side)) this.flow(i, side, EMPTY, true);
+            break;
+          case FIREWORK:
+            if (--this.life[i] === 0 || adjacent[side].some(([dx, dy]) => {
+              const other = this.cells[this.neighbor(i, dx, dy)];
+              return other === FIRE || other === LAVA;
+            })) this.burst(i);
+            else this.flow(i, side, WATER, false);
+            break;
+          case SPARK:
+            this.flySpark(i);
             break;
           case OIL:
             if (!this.move(i, this.neighbor(i, 0, -1), WATER)) this.flow(i, side, EMPTY, true);
@@ -172,8 +240,9 @@ class Sandbox {
               this.set(i, type === FIRE && this.random() < 0.62 ? SMOKE
                 : type === STEAM && this.random() < 0.025 ? WATER : EMPTY);
             } else {
-              const drift = this.random() < (type === FIRE ? 0.65 : 0.35) ? side : 0;
+              const drift = this.wind || (this.random() < (type === FIRE ? 0.65 : 0.35) ? side : 0);
               this.move(i, this.neighbor(i, drift, -1))
+                || (this.wind && this.move(i, this.neighbor(i, this.wind, 0)))
                 || this.move(i, this.neighbor(i, drift ? 0 : side, -1))
                 || this.move(i, this.neighbor(i, -side, -1))
                 || this.move(i, this.neighbor(i, side, 0))
@@ -181,6 +250,46 @@ class Sandbox {
             }
             break;
         }
+      }
+    }
+  }
+
+  preset(scene) {
+    this.cells.fill(EMPTY);
+    const { width, height } = this;
+    const put = (x, y, type) => this.set(y * width + x, type);
+
+    if (scene === 'volcano') {
+      for (let x = 0; x < width; x++) {
+        const slope = Math.min(1, Math.abs(x / width - 0.52) / 0.43);
+        const rim = Math.floor(height * (0.33 + slope * 0.54));
+        const crater = x / width > 0.46 && x / width < 0.57;
+        const surface = crater ? rim + Math.floor(height * 0.12) : rim;
+        for (let y = surface; y < height; y++) put(x, y, STONE);
+        if (crater || (x / width >= 0.57 && x / width < 0.86)) {
+          const top = crater ? Math.floor(height * 0.36) : surface - 2;
+          for (let y = top; y < surface; y++) put(x, y, LAVA);
+        }
+      }
+    } else if (scene === 'aquarium') {
+      const left = Math.floor(width * 0.13);
+      const right = width - left - 1;
+      const bottom = Math.floor(height * 0.86);
+      for (let y = Math.floor(height * 0.23); y <= bottom; y++) {
+        for (let x = left; x <= right; x++) {
+          if (x === left || x === right || y === bottom) put(x, y, WALL);
+          else if (y >= bottom - Math.ceil(height * 0.09)) put(x, y, SAND);
+          else if (y >= height * 0.48) put(x, y, WATER);
+          else if (y >= height * 0.41) put(x, y, OIL);
+        }
+      }
+    } else if (scene === 'garden') {
+      for (let x = 0; x < width; x++) {
+        const ground = Math.floor(height * (0.77 + 0.045 * Math.cos(x / width * Math.PI * 4)));
+        for (let y = ground; y < height; y++) put(x, y, y === ground ? SAND : WALL);
+        if (x < 2 || x >= width - 2 || x % 3 !== 0) continue;
+        put(x, ground - 1, SEED);
+        for (let y = 2 + x % 5; y < ground - 1; y += 6 + x % 5) put(x, y, WATER);
       }
     }
   }
@@ -233,7 +342,7 @@ class Sandbox {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { Sandbox, EMPTY, STAR, SAND, WATER, OIL, WALL, WOOD, FIRE, SMOKE, STEAM, LAVA, ICE, SEED, STONE, STEM, FLOWER };
+  module.exports = { Sandbox, EMPTY, STAR, SAND, WATER, OIL, WALL, WOOD, FIRE, SMOKE, STEAM, LAVA, ICE, SEED, STONE, STEM, FLOWER, ACID, FIREWORK, SPARK };
 }
 
 if (typeof document !== 'undefined') start();
@@ -270,6 +379,7 @@ function start() {
   }
 
   for (const [type, [name, color]] of materials.entries()) {
+    if (type === SPARK) continue;
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'material';
@@ -292,6 +402,7 @@ function start() {
     if (world?.width !== width || world?.height !== height) {
       const next = new Sandbox(width, height);
       if (world) {
+        next.wind = world.wind;
         for (let y = 0; y < height; y++) {
           const oldRow = Math.floor((y + 0.5) * world.height / height) * world.width;
           for (let x = 0; x < width; x++) {
@@ -332,6 +443,11 @@ function start() {
         const glow = Math.sin(time * 0.005 + phase[variant]);
         color = glow > 0.74 ? 0xffae42 : 0xf15a29;
         light += glow * 14;
+      } else if (type === SPARK) {
+        color = sparkColors[Math.floor(variant / rays.length)];
+        light = world.life[i] > 27 ? 45 : Math.min(0, (world.life[i] - 14) * 9);
+      } else if (type === ACID) {
+        light -= (3 - world.life[i]) * 18;
       } else if (type === FLOWER) {
         color = variant < 90 ? 0xf5d482 : variant < 180 ? 0xf397c3 : 0xb9a0fa;
       }
@@ -412,7 +528,8 @@ function start() {
     if (pointer) return;
     const pos = point(event);
     if (event.button === 2 || event.altKey) {
-      select(world.cells[pos.y * world.width + pos.x]);
+      const type = world.cells[pos.y * world.width + pos.x];
+      if (type !== SPARK) select(type);
       return;
     }
     if (event.button !== 0) return;
@@ -451,6 +568,19 @@ function start() {
     world.terrain();
     notice.value = '新しい地形を作りました。';
   });
+  const wind = byId('wind');
+  wind.addEventListener('click', () => {
+    world.wind = world.wind === 1 ? -1 : world.wind + 1;
+    wind.textContent = ['左風', '無風', '右風'][world.wind + 1];
+    wind.setAttribute('aria-label', '風向き ' + wind.textContent + '。押して切替');
+  });
+  for (const button of document.querySelectorAll('[data-scene]')) {
+    button.addEventListener('click', () => {
+      pointer = null;
+      world.preset(button.dataset.scene);
+      notice.value = button.textContent + 'を作りました。';
+    });
+  }
   byId('save').addEventListener('click', () => {
     render(performance.now());
     canvas.toBlob((blob) => {
