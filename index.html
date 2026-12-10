@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1026">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+  <title>ほしざらサンドボックス</title>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand"><span class="star" aria-hidden="true">✦</span><h1>ほしざらサンドボックス</h1></div>
+      <p>好きな素材を選んで、画面をなぞってみよう。粉や液体を混ぜると、思いがけない変化が生まれます。</p>
+    </header>
+    <section class="workbench" aria-label="シミュレーション">
+      <div class="toolbar">
+        <button id="play" type="button">Ⅱ 一時停止</button>
+        <button id="terrain" type="button">⟳ おまかせ地形</button>
+        <button id="clear" type="button">全消し</button>
+        <button id="save" type="button">↓ PNG保存</button>
+        <output id="fps" aria-label="毎秒の描画回数">— FPS</output>
+      </div>
+      <div class="stage"><canvas id="world" aria-label="素材を描くキャンバス"></canvas></div>
+      <div class="controls">
+        <div class="tools">
+          <h2>素材</h2>
+          <label class="brush" for="size">ブラシ <input id="size" type="range" min="1" max="15" value="5"> <output id="size-value" for="size">5</output></label>
+          <label class="line"><input id="line" type="checkbox"> 直線</label>
+        </div>
+        <div id="palette" role="group" aria-label="素材を選択"></div>
+      </div>
+    </section>
+    <footer><span>右クリックまたは Alt＋クリックで素材を拾えます。</span><output id="notice" role="status"></output></footer>
+  </main>
+</body>
+</html>
